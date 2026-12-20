@@ -1,0 +1,619 @@
+version: 1
+context: data-cicd
+glossary:
+  - term: 数据 CICD
+    definition: Stage 5：对已合入 Stage 4 的交付物，一次执行 build / scan / test / package 的流水线，并产出可追溯制品。
+    status: accepted
+    aliases:
+      - Data CI/CD
+    id: term-data-cicd
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - term: 流水线运行
+    definition: 一次数据 CICD 的完整运行记录，包含 build / scan / test / package 四个 step 和最终状态。
+    status: accepted
+    aliases:
+      - PipelineRun
+    id: term-pipeline-run
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - term: 制品包
+    definition: 从本次 pipeline run 生成的 tar.gz，包含 manifest.json 与 checksums.txt；文件名形如 dataops-<target>-<version>.tar.gz。
+    status: accepted
+    aliases:
+      - ArtifactBundle
+    id: term-artifact-bundle
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - term: 清单
+    definition: manifest.json：描述制品文件列表、来源、commit 与 runId。
+    status: accepted
+    id: term-manifest
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - term: 校验和
+    definition: checksums.txt 中的摘要，用于校验制品与 manifest 完整性。
+    status: accepted
+    id: term-checksum
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - term: Stage 5 通过
+    definition: 数据 CICD 阶段通过：pipeline 成功 + 制品包已生成；外部环境状态不是门禁。
+    status: accepted
+    id: term-stage5-pass
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - term: 外部环境状态
+    definition: 外部发布平台 dev→sit→uat→beta→gamma 的只读状态快照。
+    status: accepted
+    id: term-environment-status
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - term: 外部审批
+    definition: 公司发布平台的审批 ID 与状态；DataOps 只记录，不伪造，也不使用 DSH 原生 approval。
+    status: accepted
+    id: term-external-approval
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - term: 流水线步骤
+    definition: build / scan / test / package 四步之一：有状态、尝试次数和日志。
+    status: accepted
+    id: term-pipeline-step
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - term: 阻断问题
+    definition: scan 或测试中必须修复的问题；存在时不得产出 Stage 5 pass。
+    status: accepted
+    id: term-blocking-finding
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+aggregates:
+  - name: 流水线运行
+    description: 一次数据 CICD 的执行实例，是 Stage 5 的事实来源。
+    root: pipeline-run-entity
+    invariants:
+      - cicd-needs-merged
+      - cicd-blocking-scan
+      - cicd-stage5-boundary
+      - cicd-provenance
+      - cicd-no-fake-approval
+      - cicd-no-rollback
+      - cicd-pipeline-four-steps
+    stateMachine: pipeline-run-lifecycle
+    commands:
+      - trigger-pipeline
+      - complete-stage-5
+      - record-external-approval
+      - observe-deployment-status
+      - return-to-development
+    events:
+      - pipeline-run-started
+      - pipeline-run-succeeded
+      - pipeline-run-failed
+      - deployment-status-observed
+      - external-approval-recorded
+    services:
+      - pipeline-orchestrator
+    repository: pipeline-run-repository
+    id: pipeline-run
+  - name: 制品包
+    description: 数据 CICD 的官方交付对象：tar.gz + manifest.json + checksums.txt。
+    root: artifact-bundle-entity
+    invariants:
+      - cicd-artifact-complete
+      - cicd-no-dev-artifact
+    commands:
+      - package-artifact
+    events:
+      - artifact-packaged
+    services:
+      - artifact-packager
+      - checksum-service
+    repository: artifact-repository
+    id: artifact-bundle
+entities:
+  - name: PipelineRun
+    aggregate: pipeline-run
+    isRoot: true
+    identity:
+      - runId
+    attributes:
+      - name: runId
+        type: string
+        required: true
+      - name: workitemId
+        type: string
+        required: true
+      - name: target
+        type: string
+        required: true
+      - name: version
+        type: string
+      - name: commit
+        type: string
+        required: true
+      - name: status
+        type: string
+      - name: startedAt
+        type: string
+      - name: finishedAt
+        type: string
+      - name: pipelineVersion
+        type: string
+    id: pipeline-run-entity
+  - name: PipelineStep
+    aggregate: pipeline-run
+    identity:
+      - stepId
+    attributes:
+      - name: stepId
+        type: string
+        required: true
+      - name: kind
+        type: string
+        description: build / scan / test / package
+      - name: status
+        type: string
+      - name: attempt
+        type: integer
+      - name: error
+        type: string
+      - name: logPath
+        type: string
+    id: pipeline-step-entity
+  - name: ArtifactBundle
+    aggregate: artifact-bundle
+    isRoot: true
+    identity:
+      - artifactId
+    attributes:
+      - name: artifactId
+        type: string
+        required: true
+      - name: name
+        type: string
+        description: dataops-<target>-<version>.tar.gz
+      - name: target
+        type: string
+      - name: version
+        type: string
+      - name: digest
+        type: Digest
+      - name: manifestPath
+        type: string
+      - name: checksumsPath
+        type: string
+      - name: createdAt
+        type: string
+    id: artifact-bundle-entity
+  - name: ExternalApproval
+    aggregate: pipeline-run
+    identity:
+      - approvalId
+    attributes:
+      - name: approvalId
+        type: string
+        required: true
+      - name: status
+        type: string
+      - name: observedAt
+        type: string
+      - name: source
+        type: string
+    id: external-approval-entity
+valueObjects:
+  - name: Digest
+    aggregate: artifact-bundle
+    attributes:
+      - name: algorithm
+        type: string
+      - name: value
+        type: string
+        required: true
+    id: digest-vo
+  - name: CommitRef
+    aggregate: pipeline-run
+    attributes:
+      - name: repository
+        type: string
+      - name: branch
+        type: string
+      - name: commit
+        type: string
+        required: true
+    id: cicd-commit-ref-vo
+  - name: DeploymentStatus
+    attributes:
+      - name: environment
+        type: string
+        description: dev / sit / uat / beta / gamma
+      - name: state
+        type: string
+      - name: observedAt
+        type: string
+    id: deployment-status-vo
+  - name: ArtifactRef
+    aggregate: artifact-bundle
+    attributes:
+      - name: name
+        type: string
+      - name: path
+        type: string
+      - name: digest
+        type: string
+    id: artifact-ref-vo
+invariants:
+  - statement: 触发数据 CICD 前必须已确认 Stage 4 已合入，并记录 commit；未合入不能触发。
+    scope: pipeline-run
+    severity: must
+    status: accepted
+    id: cicd-needs-merged
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - statement: scan 有 blocking 时不得生成 Stage 5 官方制品，Stage 5 不得 pass。
+    scope: pipeline-run
+    severity: must
+    status: accepted
+    id: cicd-blocking-scan
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - statement: Stage 5 pass 以 pipeline 成功 + 制品包生成为界；外部环境状态不是 DataOps 门禁。
+    scope: pipeline-run
+    severity: must
+    status: accepted
+    id: cicd-stage5-boundary
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - statement: pipeline run、commit、manifest、checksums 和 digest 必须能互相追溯。
+    scope: pipeline-run
+    severity: must
+    status: accepted
+    id: cicd-provenance
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - statement: 外部审批 ID / 状态只记录，不伪造审批。
+    scope: pipeline-run
+    severity: must
+    status: accepted
+    id: cicd-no-fake-approval
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - statement: DataOps 不执行回滚；回滚由外部发布平台负责。
+    scope: pipeline-run
+    severity: must
+    status: accepted
+    id: cicd-no-rollback
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - statement: 一次成功的 PipelineRun 必须完成 build、scan、test、package 四个 step；任一步失败则整个 run 失败。
+    scope: pipeline-run
+    severity: must
+    status: accepted
+    id: cicd-pipeline-four-steps
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - statement: 制品包必须同时包含 manifest.json 与 checksums.txt，manifest 与 checksum 完整。
+    scope: artifact-bundle
+    severity: must
+    status: accepted
+    id: cicd-artifact-complete
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - statement: 不得把 Stage 4 开发产物冒充 Stage 5 官方制品；官方制品只能由数据 CICD 生成。
+    scope: artifact-bundle
+    severity: must
+    status: accepted
+    id: cicd-no-dev-artifact
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+stateMachines:
+  - name: 数据 CICD 流水线生命周期
+    aggregate: pipeline-run
+    initialState: created
+    terminalStates:
+      - succeeded
+      - failed
+      - blocked
+    states:
+      - id: created
+        name: 已创建
+      - id: building
+        name: 构建中
+      - id: scanning
+        name: 扫描中
+      - id: testing
+        name: 测试中
+      - id: packaging
+        name: 打包中
+      - id: succeeded
+        name: 成功
+      - id: failed
+        name: 失败
+      - id: blocked
+        name: 阻断
+    transitions:
+      - from: created
+        to: building
+        on: start-build
+        guard: Stage 4 已合入
+      - from: building
+        to: scanning
+        on: build-pass
+        guard: build 成功
+      - from: building
+        to: failed
+        on: build-fail
+      - from: scanning
+        to: testing
+        on: scan-pass
+        guard: scan 无 blocking
+      - from: scanning
+        to: blocked
+        on: scan-blocking
+        guard: 存在 blocking finding
+      - from: testing
+        to: packaging
+        on: test-pass
+        guard: 存在 automated 或 manual 测试记录
+      - from: testing
+        to: failed
+        on: test-fail
+      - from: packaging
+        to: succeeded
+        on: artifact-packaged
+        guard: manifest 与 checksums 完整
+      - from: packaging
+        to: failed
+        on: package-fail
+    id: pipeline-run-lifecycle
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+commands:
+  - name: TriggerPipeline
+    description: 触发一次数据 CICD（Stage 5）。
+    id: trigger-pipeline
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: PackageArtifact
+    description: 打制品包，生成 manifest.json 与 checksums.txt。
+    id: package-artifact
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: CompleteStage5
+    description: 记录 Stage 5 通过。
+    id: complete-stage-5
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: RecordExternalApproval
+    description: 只记录外部审批 ID 与状态，不伪造审批。
+    id: record-external-approval
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: ObserveDeploymentStatus
+    description: 只读获取外部环境状态并记录快照。
+    id: observe-deployment-status
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: ReturnToDevelopment
+    description: scan blocking 时回流 Stage 4 修复。
+    id: return-to-development
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+domainEvents:
+  - name: PipelineRunStarted
+    id: pipeline-run-started
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: PipelineRunSucceeded
+    id: pipeline-run-succeeded
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: PipelineRunFailed
+    id: pipeline-run-failed
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: ArtifactPackaged
+    id: artifact-packaged
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: DeploymentStatusObserved
+    id: deployment-status-observed
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: ExternalApprovalRecorded
+    id: external-approval-recorded
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+services:
+  - name: 数据 CICD 编排器
+    description: 一次运行中依次执行 build → scan → test → package，并记录每一步。
+    operations:
+      - orchestrate
+    id: pipeline-orchestrator
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: 校验和服务
+    description: 计算与验证制品 digest 和 checksums.txt。
+    operations:
+      - digest
+      - verify
+    id: checksum-service
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: 制品打包器
+    description: 把制品文件、manifest.json、checksums.txt 打成一个 tar.gz。
+    operations:
+      - package
+      - manifest
+      - checksums
+    id: artifact-packager
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+repositories:
+  - name: PipelineRunRepository
+    aggregate: pipeline-run
+    methods:
+      - findByRunId
+      - save
+    id: pipeline-run-repository
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: ArtifactRepository
+    aggregate: artifact-bundle
+    methods:
+      - findByDigest
+      - save
+    id: artifact-repository
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+policies:
+  - name: pipeline 成功完成 Stage 5
+    when: pipeline-run-succeeded
+    then: complete-stage-5
+    condition: pipeline 成功且制品包已生成
+    description: Stage 5 的通过边界。
+    id: cicd-success-completes-stage5
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: blocking scan 回流开发
+    when: pipeline-run-failed
+    then: return-to-development
+    condition: 失败由 scan blocking 引起
+    description: scan blocking 不能进入制品阶段，必须回流 Stage 4。
+    id: cicd-blocking-return
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+useCases:
+  - name: 执行一次数据 CICD
+    actor: DataOps Agent
+    description: Stage 5 的端到端执行：确认合入、触发一次 pipeline、查看制品并读取环境状态。
+    steps:
+      - 确认 Stage 4 已合入
+      - 触发 dataops_cicd_pipeline 一次跑 build/scan/test/package
+      - 展示 pipeline run、制品包、digest、manifest/checksum、日志
+      - 读取外部环境状态（只读）
+    involves:
+      - pipeline-run
+      - artifact-bundle
+    id: run-data-cicd
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: 处理数据 CICD 的 blocking scan
+    actor: DataOps Agent
+    description: blocking scan 回流 Stage 4。
+    steps:
+      - 记录 pipeline 失败
+      - 查看 scan blocking
+      - 回流 Stage 4 修复
+      - 重新触发 pipeline
+    involves:
+      - pipeline-run
+      - cicd-blocking-scan
+    id: handle-blocking-scan
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+  - name: 读取外部环境状态
+    actor: DataOps Agent
+    description: 只读展示 dev→sit→uat→beta→gamma 状态。
+    steps:
+      - 读取外部发布平台状态
+      - 记录快照
+      - 不对状态做门禁判断
+    involves:
+      - deployment-status-readmodel
+    id: observe-external-deployment
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+readModels:
+  - name: 外部环境部署状态
+    description: 只读快照：dev → sit → uat → beta → gamma 的部署状态。只用于展示，不是 DataOps 门禁。
+    id: deployment-status-readmodel
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+

@@ -1,0 +1,391 @@
+version: 1
+context: delivery-flow
+glossary:
+  - term: 工作项
+    definition: 跨多轮、会产生交付物的任务容器：workitems/<YYYY-MM-DD>-<slug>/，保存状态、阶段和交付物索引。
+    status: accepted
+    aliases:
+      - WorkItem
+    id: term-workitem
+  - term: 阶段
+    definition: DataOps 工作项所处的交付阶段：requirement、design、analysis、solution、tech-plan、develop、data-cicd；Stage 6 不在本版范围。
+    status: accepted
+    aliases:
+      - Stage
+    id: term-stage
+  - term: 门禁
+    definition: 阶段推进前必须通过的检查点；有 gate、role、status 与签收记录。
+    status: accepted
+    aliases:
+      - Gate
+    id: term-gate
+  - term: 签收
+    definition: 对某个 gate 的显式通过记录；只认用户轮次里的【签收】内容，不可自签。
+    status: accepted
+    aliases:
+      - Sign-off
+    id: term-signoff
+  - term: 阻断缺口
+    definition: severity=blocking 且未关闭的缺口；存在时不得推进到下一阶段。
+    status: accepted
+    aliases:
+      - blocking gap
+    id: term-blocking-gap
+  - term: 阶段交付物
+    definition: 落在 deliverables/<stage>/ 的 YAML 交付物与证据，例如 requirement.yaml、design.yaml、develop.yaml、cicd.yaml。
+    status: accepted
+    aliases:
+      - Deliverable
+    id: term-deliverable
+aggregates:
+  - name: 工作项
+    description: 工作项聚合：阶段、门禁、缺口和交付物索引的一致性边界。
+    root: workitem-entity
+    invariants:
+      - flow-gate-required
+      - flow-stage-order
+      - flow-cicd-requires-merge
+      - flow-blocking-gap-stops
+      - flow-no-self-signoff
+    stateMachine: workitem-lifecycle
+    commands:
+      - create-workitem
+      - advance-stage
+      - record-signoff
+      - open-gap
+      - close-gap
+    events:
+      - workitem-created
+      - gate-signed
+      - stage-advanced
+      - gap-opened
+      - gap-closed
+    services:
+      - stage-gate-service
+    repository: workitem-repository
+    id: workitem
+  - name: 交付物台账
+    description: 按工作项记录阶段交付物与 ArtifactRevision；审计与阶段卡都引用这里。
+    root: deliverable-ledger-entity
+    invariants:
+      - ledger-revision-immutable
+    commands:
+      - record-deliverable
+    events:
+      - deliverable-recorded
+    services:
+      - deliverable-ledger-service
+    repository: deliverable-ledger-repository
+    id: deliverable-ledger
+entities:
+  - name: WorkItem
+    aggregate: workitem
+    isRoot: true
+    identity:
+      - workitemId
+    attributes:
+      - name: workitemId
+        type: string
+        required: true
+      - name: title
+        type: string
+        required: true
+      - name: stage
+        type: Stage
+      - name: owner
+        type: string
+      - name: requester
+        type: string
+      - name: priority
+        type: string
+      - name: status
+        type: string
+      - name: currentIteration
+        type: integer
+    description: 一个跨轮次的数据需求/变更任务。
+    id: workitem-entity
+  - name: GateRecord
+    aggregate: workitem
+    identity:
+      - gate
+    attributes:
+      - name: gate
+        type: string
+        required: true
+        description: requirement / design / develop.code_review / develop.merge
+      - name: role
+        type: string
+        description: BA / SE / Committer / 需求方
+      - name: status
+        type: string
+        description: pending / approved / rejected
+      - name: signer
+        type: string
+      - name: signedAt
+        type: string
+      - name: evidence
+        type: string
+    description: 一个 gate 的签收记录。
+    id: gate-record-entity
+  - name: Gap
+    aggregate: workitem
+    identity:
+      - gapId
+    attributes:
+      - name: gapId
+        type: string
+        required: true
+      - name: severity
+        type: string
+        description: blocking / non-blocking / execution-blocking
+      - name: status
+        type: string
+        description: open / closed
+      - name: stage
+        type: string
+      - name: description
+        type: string
+    description: 未满足的需求、证据或执行缺口。
+    id: gap-entity
+  - name: DeliverableLedger
+    aggregate: deliverable-ledger
+    isRoot: true
+    identity:
+      - workitemId
+    attributes:
+      - name: workitemId
+        type: string
+        required: true
+      - name: revisions
+        type: DeliverableRevision[]
+    id: deliverable-ledger-entity
+  - name: DeliverableRevision
+    aggregate: deliverable-ledger
+    identity:
+      - revisionId
+    attributes:
+      - name: revisionId
+        type: string
+        required: true
+      - name: kind
+        type: string
+      - name: path
+        type: string
+      - name: revision
+        type: integer
+      - name: createdAt
+        type: string
+    id: deliverable-revision-entity
+valueObjects:
+  - name: StageState
+    aggregate: workitem
+    attributes:
+      - name: stage
+        type: string
+        required: true
+      - name: substage
+        type: string
+      - name: status
+        type: string
+    id: stage-state-vo
+  - name: Signoff
+    aggregate: workitem
+    attributes:
+      - name: gate
+        type: string
+        required: true
+      - name: role
+        type: string
+      - name: status
+        type: string
+      - name: signer
+        type: string
+      - name: signedAt
+        type: string
+    id: signoff-vo
+invariants:
+  - statement: 阶段推进前，目标 gate 必须有 approved 的签收记录；缺 gate 不得前进。
+    scope: workitem
+    severity: must
+    status: accepted
+    id: flow-gate-required
+  - statement: 阶段只能按 requirement → design → analysis → solution → tech-plan → develop → data-cicd → done 推进；唯一例外是 data-cicd 的 blocking scan 回流到 develop。
+    scope: workitem
+    severity: must
+    status: accepted
+    id: flow-stage-order
+  - statement: 进入数据 CICD 前，gate=develop.merge 必须已经 merged，且 commit 已记录。
+    scope: workitem
+    severity: must
+    status: accepted
+    id: flow-cicd-requires-merge
+  - statement: 存在未关闭的 blocking gap 时，不得推进到下一阶段。
+    scope: workitem
+    severity: must
+    status: accepted
+    id: flow-blocking-gap-stops
+  - statement: 签收人不能是当前交付物提交人；签收只认用户轮次中的明确记录。
+    scope: workitem
+    severity: must
+    status: accepted
+    id: flow-no-self-signoff
+  - statement: 已记录的 ArtifactRevision 内容不可变；修改必须产生新的 revision。
+    scope: deliverable-ledger
+    severity: must
+    status: accepted
+    id: ledger-revision-immutable
+stateMachines:
+  - name: 工作项生命周期
+    aggregate: workitem
+    initialState: intake
+    terminalStates:
+      - done
+    states:
+      - id: intake
+        name: 受理
+      - id: requirement
+        name: 需求
+      - id: design
+        name: 设计
+      - id: analysis
+        name: 分析
+      - id: solution
+        name: 需求方案
+      - id: tech-plan
+        name: 技术方案
+      - id: develop
+        name: 开发验证
+      - id: data-cicd
+        name: 数据 CICD
+      - id: done
+        name: 已完成
+    transitions:
+      - from: intake
+        to: requirement
+        on: start-requirement
+        guard: 已建工作项
+      - from: requirement
+        to: design
+        on: signoff-requirement
+        guard: gate=requirement approved
+      - from: design
+        to: analysis
+        on: signoff-design
+        guard: gate=design approved
+      - from: analysis
+        to: solution
+        on: approve-analysis
+        guard: 3a 分析通过
+      - from: solution
+        to: tech-plan
+        on: approve-solution
+        guard: 3b 需求方案通过
+      - from: tech-plan
+        to: develop
+        on: start-develop
+        guard: 3c 技术方案已签收
+      - from: develop
+        to: data-cicd
+        on: trigger-pipeline
+        guard: gate=develop.merge merged 且 commit 已记录
+      - from: data-cicd
+        to: done
+        on: complete-stage-5
+        guard: pipeline 成功且制品包生成
+      - from: data-cicd
+        to: develop
+        on: return-to-development
+        guard: scan 有 blocking，回流修复
+    id: workitem-lifecycle
+commands:
+  - name: CreateWorkItem
+    description: 创建或恢复一个工作项。
+    id: create-workitem
+  - name: AdvanceStage
+    description: 在 gate 和 gap 都满足时推进阶段。
+    id: advance-stage
+  - name: RecordSignoff
+    description: 记录某个 gate 的签收。
+    id: record-signoff
+  - name: OpenGap
+    description: 记录一个缺口。
+    id: open-gap
+  - name: CloseGap
+    description: 关闭缺口并附证据。
+    id: close-gap
+  - name: RecordDeliverable
+    description: 记录一个阶段交付物修订。
+    id: record-deliverable
+domainEvents:
+  - name: WorkitemCreated
+    id: workitem-created
+  - name: GateSigned
+    id: gate-signed
+  - name: StageAdvanced
+    id: stage-advanced
+  - name: GapOpened
+    id: gap-opened
+  - name: GapClosed
+    id: gap-closed
+  - name: DeliverableRecorded
+    id: deliverable-recorded
+services:
+  - name: 阶段门禁服务
+    description: 计算当前工作项的 gate 状态与下一阶段是否可推进。
+    operations:
+      - checkGate
+      - nextStage
+    id: stage-gate-service
+  - name: 交付物台账服务
+    description: 记录、查询阶段交付物的 ArtifactRevision。
+    operations:
+      - recordRevision
+      - latestRevision
+    id: deliverable-ledger-service
+repositories:
+  - name: WorkItemRepository
+    aggregate: workitem
+    description: 按 workitemId / 阶段读取和保存工作项。
+    methods:
+      - findById
+      - save
+    id: workitem-repository
+  - name: DeliverableLedgerRepository
+    aggregate: deliverable-ledger
+    methods:
+      - findByWorkitem
+      - append
+    id: deliverable-ledger-repository
+policies:
+  - name: 签收后推进阶段
+    when: gate-signed
+    then: advance-stage
+    condition: gate 为当前阶段 gate 且无 blocking gap
+    description: 签收记录产生后，满足条件即可推进到下一阶段。
+    id: signoff-advances-flow
+useCases:
+  - name: 推进交付工作项
+    actor: DataOps Agent
+    description: 从当前阶段走到下一阶段并留下签收证据。
+    steps:
+      - 读取 workitem 与当前 stage
+      - 核对 gate 与 blocking gap
+      - 生成/签收阶段交付物
+      - 调用 advance-stage
+    involves:
+      - workitem
+      - stage-gate-service
+    id: advance-workitem
+  - name: 处理阻断缺口
+    actor: DataOps Agent
+    description: 识别 blocking gap，要求补齐后再推进。
+    steps:
+      - 列出 open gap
+      - 标 blocking
+      - 向用户要证据或修复
+      - 关闭后重跑门禁
+    involves:
+      - gap-entity
+      - flow-blocking-gap-stops
+    id: handle-blocking-gap
+

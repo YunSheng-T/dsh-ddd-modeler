@@ -1,0 +1,80 @@
+version: 1
+contexts:
+  - name: 数据交付流程
+    subdomain: core
+    status: active
+    owner: data-platform
+    description: DataOps 工作项从需求到数据 CICD 的阶段、门禁与签收，是端到端交付的主线。
+    tags:
+      - dataops
+      - workflow
+    id: delivery-flow
+  - name: 数据建模与设计
+    subdomain: core
+    status: active
+    owner: data-architecture
+    description: 把已签收的数据需求落成可开发的数据设计：target、grain、主键、分区、生命周期与证据。
+    tags:
+      - dataops
+      - design
+    id: modeling
+  - name: 开发验证
+    subdomain: supporting
+    status: active
+    owner: data-engineering
+    description: 开发多产物（sql / etl / schedule / api / ops / tests）并记录 build、scan、deploy、test 的验证尝试与合入门禁。
+    tags:
+      - dataops
+      - stage-4
+    id: development
+  - name: 数据 CI/CD
+    subdomain: core
+    status: active
+    owner: release-engineering
+    description: Stage 5：对已合入的 Stage 4 交付物执行一次 build / scan / test / package，产出可追溯的制品包、manifest 与 checksums；外部环境状态只读，不是门禁。
+    tags:
+      - dataops
+      - stage-5
+      - cicd
+    id: data-cicd
+  - name: 调度运行与数据质量
+    subdomain: supporting
+    status: active
+    owner: data-platform
+    description: 运行态：调度触发数据运行实例、质量规则与数据事故；失败事件回流成新的工作项。
+    tags:
+      - dataops
+      - runtime
+    id: runtime-quality
+relationships:
+  - from: delivery-flow
+    to: modeling
+    pattern: customer-supplier
+    description: delivery-flow 需求签收后，把需求与验收交给 modeling；modeling 返回 design 签收作为阶段产物。
+    id: rel-flow-modeling
+  - from: modeling
+    to: development
+    pattern: customer-supplier
+    description: design / tech-plan 是开发验证的输入；开发只按已签收的设计实现。
+    id: rel-modeling-development
+  - from: development
+    to: data-cicd
+    pattern: customer-supplier
+    description: 只有已合入的 develop 交付物与 commit 才能进入数据 CICD；CICD 不消费未合入产物。
+    id: rel-development-cicd
+  - from: delivery-flow
+    to: data-cicd
+    pattern: partnership
+    description: 共同约定 develop.merge gate 与 Stage 5 的完成边界；data-cicd 把 pipeline 结果写回工作项。
+    id: rel-flow-cicd
+  - from: data-cicd
+    to: runtime-quality
+    pattern: published-language
+    description: data-cicd 以标准 release manifest / artifact digest 作为发布语言，runtime-quality 读取运行态结果。
+    id: rel-cicd-runtime
+  - from: runtime-quality
+    to: delivery-flow
+    pattern: customer-supplier
+    description: 数据事故与质量告警回流为新工作项或修复需求，重新进入交付流程。
+    id: rel-runtime-flow
+

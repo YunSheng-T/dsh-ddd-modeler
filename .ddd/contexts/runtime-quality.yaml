@@ -1,0 +1,263 @@
+version: 1
+context: runtime-quality
+glossary:
+  - term: 数据运行实例
+    definition: 一次调度触发的数据任务运行；有状态与失败证据。
+    status: accepted
+    aliases:
+      - DataRun
+    id: term-data-run
+  - term: 质量规则
+    definition: 对数据集 / 字段的断言与阈值，必须有 owner。
+    status: accepted
+    aliases:
+      - QualityRule
+    id: term-quality-rule
+  - term: 数据事故
+    definition: 数据错误、延迟或质量告警形成的事件；触发排障旁路。
+    status: accepted
+    aliases:
+      - DataIncident
+    id: term-data-incident
+  - term: 排障旁路
+    definition: read_logs → pipeline-debug → incident；先止血再根因。
+    status: accepted
+    id: term-incident-triage
+  - term: SLA
+    definition: 交付或运行时间的承诺；违反 SLA 是事故严重度输入。
+    status: accepted
+    id: term-sla
+aggregates:
+  - name: 数据运行实例
+    description: 调度触发的一次运行；失败可开事故并回流交付流程。
+    root: data-run-entity
+    invariants:
+      - run-failed-has-error
+      - run-terminal-immutable
+    stateMachine: data-run-lifecycle
+    commands:
+      - start-data-run
+      - record-run-result
+    events:
+      - data-run-started
+      - data-run-succeeded
+      - data-run-failed
+    services:
+      - incident-triage
+    repository: data-run-repository
+    id: data-run
+  - name: 质量规则
+    description: 对数据集/字段的断言与阈值。
+    root: quality-rule-entity
+    invariants:
+      - quality-rule-owner-required
+      - quality-rule-threshold-required
+    commands:
+      - define-quality-rule
+    events:
+      - quality-rule-defined
+    repository: quality-rule-repository
+    id: quality-rule
+entities:
+  - name: DataRun
+    aggregate: data-run
+    isRoot: true
+    identity:
+      - runId
+    attributes:
+      - name: runId
+        type: string
+        required: true
+      - name: dataset
+        type: string
+        required: true
+      - name: scheduledAt
+        type: string
+      - name: status
+        type: string
+      - name: error
+        type: string
+      - name: incidentId
+        type: string
+    id: data-run-entity
+  - name: QualityRule
+    aggregate: quality-rule
+    isRoot: true
+    identity:
+      - ruleId
+    attributes:
+      - name: ruleId
+        type: string
+        required: true
+      - name: dataset
+        type: string
+      - name: field
+        type: string
+      - name: expectation
+        type: string
+      - name: threshold
+        type: QualityThreshold
+      - name: owner
+        type: string
+      - name: severity
+        type: string
+    id: quality-rule-entity
+  - name: DataIncident
+    aggregate: data-run
+    identity:
+      - incidentId
+    attributes:
+      - name: incidentId
+        type: string
+        required: true
+      - name: runId
+        type: string
+        required: true
+      - name: severity
+        type: string
+      - name: status
+        type: string
+      - name: summary
+        type: string
+      - name: evidence
+        type: string
+    id: data-incident-entity
+valueObjects:
+  - name: QualityThreshold
+    aggregate: quality-rule
+    attributes:
+      - name: operator
+        type: string
+        required: true
+      - name: value
+        type: number
+        required: true
+    id: quality-threshold-vo
+  - name: Sla
+    attributes:
+      - name: target
+        type: string
+      - name: unit
+        type: string
+    id: sla-vo
+invariants:
+  - statement: failed 的 DataRun 必须有 error 与日志证据。
+    scope: data-run
+    severity: must
+    status: accepted
+    id: run-failed-has-error
+  - statement: DataRun 一旦到达 succeeded / failed，状态和结果不可修改，只能新建一次运行。
+    scope: data-run
+    severity: must
+    status: accepted
+    id: run-terminal-immutable
+  - statement: 质量规则必须有 owner。
+    scope: quality-rule
+    severity: must
+    status: accepted
+    id: quality-rule-owner-required
+  - statement: 质量规则必须给出可判定的阈值与比较算子。
+    scope: quality-rule
+    severity: must
+    status: accepted
+    id: quality-rule-threshold-required
+  - statement: DataIncident 必须引用 run 与至少一条证据。
+    scope: data-run
+    severity: must
+    status: accepted
+    id: incident-requires-evidence
+stateMachines:
+  - name: 数据运行生命周期
+    aggregate: data-run
+    initialState: pending
+    terminalStates:
+      - succeeded
+      - failed
+    states:
+      - id: pending
+        name: 待运行
+      - id: running
+        name: 运行中
+      - id: succeeded
+        name: 成功
+      - id: failed
+        name: 失败
+    transitions:
+      - from: pending
+        to: running
+        on: start-data-run
+      - from: running
+        to: succeeded
+        on: record-run-result
+        guard: 运行成功
+      - from: running
+        to: failed
+        on: record-run-result
+        guard: 运行失败
+    id: data-run-lifecycle
+commands:
+  - name: StartDataRun
+    description: 开始一次数据运行。
+    id: start-data-run
+  - name: RecordRunResult
+    description: 记录运行结果。
+    id: record-run-result
+  - name: DefineQualityRule
+    description: 定义一条质量规则。
+    id: define-quality-rule
+  - name: OpenIncident
+    description: 因运行失败或质量告警打开数据事故。
+    id: open-incident
+domainEvents:
+  - name: DataRunStarted
+    id: data-run-started
+  - name: DataRunSucceeded
+    id: data-run-succeeded
+  - name: DataRunFailed
+    id: data-run-failed
+  - name: QualityRuleDefined
+    id: quality-rule-defined
+  - name: IncidentOpened
+    id: incident-opened
+services:
+  - name: 数据事故排障服务
+    description: read_logs → pipeline-debug → incident；先止血再根因。
+    operations:
+      - triage
+    id: incident-triage
+repositories:
+  - name: DataRunRepository
+    aggregate: data-run
+    methods:
+      - findByRunId
+      - save
+    id: data-run-repository
+  - name: QualityRuleRepository
+    aggregate: quality-rule
+    methods:
+      - findByDataset
+      - save
+    id: quality-rule-repository
+policies:
+  - name: 运行失败打开事故
+    when: data-run-failed
+    then: open-incident
+    condition: 存在 SLA 违背或质量规则失败
+    description: 失败运行会触发数据事故排障。
+    id: failed-run-opens-incident
+useCases:
+  - name: 排查失败的数据运行
+    actor: DataOps Agent
+    description: 失败运行的排障旁路。
+    steps:
+      - read_logs 读取日志
+      - pipeline-debug 定位根因
+      - 先止血
+      - 产出 incident 交付物
+      - 回流 workitem
+    involves:
+      - data-run
+      - data-incident-entity
+      - incident-triage
+    id: debug-failed-run
+

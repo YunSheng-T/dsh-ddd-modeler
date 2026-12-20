@@ -1,0 +1,301 @@
+version: 1
+context: modeling
+glossary:
+  - term: 数据设计
+    definition: deliverables/design/design.yaml 的结构化内容：target table / grain / primaryKey / partition / lifecycle、sources、fields、join、filter、steps、metrics、schedule、quality、impact、gaps。
+    status: accepted
+    aliases:
+      - DataDesign
+    id: term-data-design
+  - term: 粒度
+    definition: 一行数据代表的一次业务事实；说不清 grain 就不能进入开发。
+    status: accepted
+    aliases:
+      - Grain
+    id: term-grain
+  - term: 数据地图
+    definition: 场景 → 主题 → 业务对象 → 逻辑实体 → 物理资产的寻源链路。
+    status: accepted
+    aliases:
+      - DataMap
+    id: term-data-map
+  - term: 血缘
+    definition: 字段/表级的上下游依赖关系；与 DataMap 分开标注。
+    status: accepted
+    aliases:
+      - Lineage
+    id: term-lineage
+  - term: 指标口径
+    definition: 可复用的指标定义：名称、表达式、粒度、owner 与版本。
+    status: accepted
+    aliases:
+      - Metric
+    id: term-metric
+  - term: 设计证据
+    definition: 支持设计决策的 dataMap、lineage、profile 事实；必须区分来源。
+    status: accepted
+    aliases:
+      - DesignEvidence
+    id: term-design-evidence
+aggregates:
+  - name: 数据设计
+    description: 把已签收的需求定义成可开发、可评审的数据设计。
+    root: data-design-entity
+    invariants:
+      - design-grain-required
+      - design-requirement-approved
+      - design-evidence-separate
+      - design-target-required
+    stateMachine: design-lifecycle
+    commands:
+      - prepare-design
+      - signoff-design
+      - supersede-design
+    events:
+      - design-prepared
+      - design-approved
+      - design-superseded
+    services:
+      - design-validator
+    repository: design-repository
+    id: data-design
+  - name: 指标口径
+    description: 指标的定义与 owner；一个指标只有一个口径。
+    root: metric-entity
+    invariants:
+      - metric-single-owner
+    commands:
+      - define-metric
+    events:
+      - metric-defined
+    repository: metric-repository
+    id: metric-definition
+entities:
+  - name: DataDesign
+    aggregate: data-design
+    isRoot: true
+    identity:
+      - designId
+    attributes:
+      - name: workitemId
+        type: string
+        required: true
+      - name: targetTable
+        type: TableRef
+        required: true
+      - name: grain
+        type: Grain
+        required: true
+      - name: primaryKey
+        type: string[]
+      - name: partition
+        type: PartitionSpec
+      - name: lifecycle
+        type: string
+      - name: sources
+        type: string[]
+      - name: fields
+        type: string[]
+      - name: join
+        type: string
+      - name: filter
+        type: string
+      - name: steps
+        type: string[]
+      - name: metrics
+        type: string[]
+      - name: schedule
+        type: string
+      - name: dataMapPath
+        type: string
+      - name: gaps
+        type: string[]
+    id: data-design-entity
+  - name: MetricDefinition
+    aggregate: metric-definition
+    isRoot: true
+    identity:
+      - metricId
+    attributes:
+      - name: metricId
+        type: string
+        required: true
+      - name: name
+        type: string
+        required: true
+      - name: expression
+        type: string
+        required: true
+      - name: grain
+        type: Grain
+      - name: owner
+        type: string
+        required: true
+      - name: unit
+        type: string
+      - name: version
+        type: integer
+    id: metric-entity
+valueObjects:
+  - name: TableRef
+    aggregate: data-design
+    attributes:
+      - name: database
+        type: string
+      - name: schema
+        type: string
+      - name: table
+        type: string
+        required: true
+    id: table-ref-vo
+  - name: Grain
+    aggregate: data-design
+    attributes:
+      - name: subject
+        type: string
+        required: true
+      - name: timeDimension
+        type: string
+      - name: dimensions
+        type: string[]
+    id: grain-vo
+  - name: PartitionSpec
+    aggregate: data-design
+    attributes:
+      - name: field
+        type: string
+        required: true
+      - name: granularity
+        type: string
+    id: partition-spec-vo
+invariants:
+  - statement: 每个数据设计必须明确 grain；说不清一行代表什么业务事实，不能进入开发。
+    scope: data-design
+    severity: must
+    status: accepted
+    id: design-grain-required
+  - statement: 只有 gate=requirement 签收通过的工作项才允许产出 design 交付物。
+    scope: data-design
+    severity: must
+    status: accepted
+    id: design-requirement-approved
+  - statement: DataMap、血缘、质量证据必须分开标注，不能相互冒充。
+    scope: data-design
+    severity: must
+    status: accepted
+    id: design-evidence-separate
+  - statement: 数据设计必须给出 target table；无目标表不得进入评审。
+    scope: data-design
+    severity: must
+    status: accepted
+    id: design-target-required
+  - statement: 一个指标只有一个口径 owner；多个口径并列时必须先让用户确认。
+    scope: metric-definition
+    severity: must
+    status: accepted
+    id: metric-single-owner
+stateMachines:
+  - name: 数据设计生命周期
+    aggregate: data-design
+    initialState: draft
+    terminalStates:
+      - approved
+      - superseded
+    states:
+      - id: draft
+        name: 草稿
+      - id: in-review
+        name: 评审中
+      - id: approved
+        name: 已通过
+      - id: superseded
+        name: 已替代
+    transitions:
+      - from: draft
+        to: in-review
+        on: submit-design
+      - from: in-review
+        to: draft
+        on: design-rejected
+        guard: 退回修改
+      - from: in-review
+        to: approved
+        on: signoff-design
+        guard: BA + SE 签收
+      - from: approved
+        to: superseded
+        on: supersede-design
+    id: design-lifecycle
+commands:
+  - name: PrepareDesign
+    description: 根据已签收需求产出 design 交付物。
+    id: prepare-design
+  - name: SignoffDesign
+    description: 记录 design gate 的签收。
+    id: signoff-design
+  - name: SupersedeDesign
+    description: 以新设计替代已批准的旧设计。
+    id: supersede-design
+  - name: DefineMetric
+    description: 定义一个指标口径。
+    id: define-metric
+domainEvents:
+  - name: DesignPrepared
+    id: design-prepared
+  - name: DesignApproved
+    id: design-approved
+  - name: DesignSuperseded
+    id: design-superseded
+  - name: MetricDefined
+    id: metric-defined
+services:
+  - name: 设计校验器
+    description: 校验 design payload 的 grain、target 与 DataMap / 血缘 / 质量证据是否完整。
+    operations:
+      - validateDesign
+    id: design-validator
+repositories:
+  - name: DesignRepository
+    aggregate: data-design
+    methods:
+      - findByWorkitem
+      - save
+    id: design-repository
+  - name: MetricRepository
+    aggregate: metric-definition
+    methods:
+      - findByName
+      - save
+    id: metric-repository
+policies:
+  - name: 设计产物可评审
+    when: design-prepared
+    then: signoff-design
+    condition: grain、target、DataMap/血缘/质量证据齐全
+    description: 准备好的设计进入签收。
+    id: design-review-policy
+useCases:
+  - name: 从需求产出数据设计
+    actor: 数据架构师
+    description: 把已签收的需求转成 design.yaml。
+    steps:
+      - 读取需求与验收
+      - 读取 DataMap 寻源、血缘、profile
+      - 产 design.yaml
+      - 评审并签收
+    involves:
+      - data-design
+      - term-grain
+      - term-data-map
+    id: design-from-requirement
+  - name: 定义指标口径
+    actor: 数据架构师
+    description: 定义并确认指标的唯一口径与 owner。
+    steps:
+      - 收集候选口径
+      - 确认 grain 与 owner
+      - 定义表达式
+    involves:
+      - metric-definition
+    id: define-metric
+

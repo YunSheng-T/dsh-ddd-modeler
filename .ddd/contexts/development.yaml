@@ -1,0 +1,324 @@
+version: 1
+context: development
+glossary:
+  - term: 开发包
+    definition: develop.yaml 是清单 + 验证摘要；实际产物是 sql / etl / schedule / api / ops / tests 多产物。
+    status: accepted
+    aliases:
+      - develop
+    id: term-development-package
+  - term: 验证尝试
+    definition: build / scan / deploy / test 的一次 attempt：status、error、action、evidence。
+    status: accepted
+    aliases:
+      - attempt
+    id: term-validation-attempt
+  - term: 禁止变更项
+    definition: mustNotChange：本次开发不得触碰的表、字段或口径。
+    status: accepted
+    aliases:
+      - mustNotChange
+    id: term-must-not-change
+  - term: SE 评审
+    definition: gate=develop.code_review，由 SE 给出 approved / rejected。
+    status: accepted
+    aliases:
+      - Code review
+    id: term-se-review
+  - term: Committer 合入
+    definition: gate=develop.merge 的合入记录：由 Committer 完成并记录 merged 与 commit。
+    status: accepted
+    aliases:
+      - merge gate
+    id: term-committer-merge
+  - term: 回滚方案
+    definition: 回滚到变更前状态的操作方案；进入数据 CICD 前必须可用。
+    status: accepted
+    id: term-rollback-plan
+  - term: 阻断扫描问题
+    definition: scan 的 blocking 级别问题；存在则必须回流修复。
+    status: accepted
+    id: term-scan-blocking
+aggregates:
+  - name: 开发验证包
+    description: 一次开发验证的产物集合、验证尝试与合入门禁（Stage 4）。
+    root: development-package-entity
+    invariants:
+      - dev-build-pass
+      - dev-scan-no-blocking
+      - dev-test-evidence
+      - dev-mustnotchange
+      - dev-merge-requires-review
+      - dev-rollback-required
+      - dev-attempt-evidence
+    stateMachine: development-lifecycle
+    commands:
+      - create-development-package
+      - record-validation-attempt
+      - submit-se-review
+      - record-merge
+    events:
+      - development-package-created
+      - validation-attempt-recorded
+      - se-review-approved
+      - se-review-rejected
+      - committer-merge-recorded
+    services:
+      - development-artifact-checker
+    repository: development-package-repository
+    id: development-package
+entities:
+  - name: DevelopmentPackage
+    aggregate: development-package
+    isRoot: true
+    identity:
+      - packageId
+    attributes:
+      - name: packageId
+        type: string
+        required: true
+      - name: workitemId
+        type: string
+        required: true
+      - name: target
+        type: string
+      - name: branch
+        type: string
+      - name: status
+        type: string
+      - name: loop
+        type: integer
+      - name: artifacts
+        type: ArtifactEntry[]
+      - name: validation
+        type: ValidationAttempt[]
+      - name: review
+        type: ReviewRecord[]
+      - name: merge
+        type: CommitRecord
+      - name: mustNotChange
+        type: string[]
+      - name: rollback
+        type: string
+      - name: gaps
+        type: string[]
+    id: development-package-entity
+  - name: ValidationAttempt
+    aggregate: development-package
+    identity:
+      - attemptId
+    attributes:
+      - name: attemptId
+        type: string
+        required: true
+      - name: kind
+        type: string
+        description: build / scan / deploy / test
+      - name: status
+        type: string
+      - name: error
+        type: string
+      - name: action
+        type: string
+      - name: evidence
+        type: string
+    id: validation-attempt-entity
+  - name: ReviewRecord
+    aggregate: development-package
+    identity:
+      - gate
+      - reviewer
+    attributes:
+      - name: gate
+        type: string
+        description: develop.code_review / develop.merge
+      - name: role
+        type: string
+        description: SE / Committer
+      - name: status
+        type: string
+      - name: reviewer
+        type: string
+    id: review-record-entity
+  - name: CommitRecord
+    aggregate: development-package
+    identity:
+      - commit
+    attributes:
+      - name: commit
+        type: string
+        required: true
+      - name: branch
+        type: string
+      - name: reviewer
+        type: string
+    id: commit-record-entity
+valueObjects:
+  - name: CommitRef
+    aggregate: development-package
+    attributes:
+      - name: repository
+        type: string
+      - name: branch
+        type: string
+      - name: commit
+        type: string
+        required: true
+    id: commit-ref-vo
+  - name: ArtifactEntry
+    aggregate: development-package
+    attributes:
+      - name: kind
+        type: string
+        description: sql / etl / schedule / api / ops / tests
+      - name: path
+        type: string
+        required: true
+      - name: digest
+        type: string
+    id: artifact-entry-vo
+invariants:
+  - statement: 进入 SE 评审前，最近一次 build attempt 必须通过。
+    scope: development-package
+    severity: must
+    status: accepted
+    id: dev-build-pass
+  - statement: scan 不得存在 blocking；有 blocking 必须回流修复。
+    scope: development-package
+    severity: must
+    status: accepted
+    id: dev-scan-no-blocking
+  - statement: test 必须有 automated 或 manual 记录；没有自动化不得伪装通过。
+    scope: development-package
+    severity: must
+    status: accepted
+    id: dev-test-evidence
+  - statement: mustNotChange 列出的对象不得被本次开发修改。
+    scope: development-package
+    severity: must
+    status: accepted
+    id: dev-mustnotchange
+  - statement: 只有 SE 评审 approved 且 Committer 记录 merged 后，工作项才能进入数据 CICD。
+    scope: development-package
+    severity: must
+    status: accepted
+    id: dev-merge-requires-review
+  - statement: 进入数据 CICD 前必须有可用的回滚方案。
+    scope: development-package
+    severity: must
+    status: accepted
+    id: dev-rollback-required
+  - statement: 每次 attempt 必须记录 status、error、action、evidence。
+    scope: development-package
+    severity: must
+    status: accepted
+    id: dev-attempt-evidence
+stateMachines:
+  - name: 开发验证生命周期
+    aggregate: development-package
+    initialState: pending
+    terminalStates:
+      - merged
+    states:
+      - id: pending
+        name: 待开发
+      - id: verifying
+        name: 验证中
+      - id: review
+        name: SE 评审中
+      - id: merged
+        name: 已合入
+      - id: changes-requested
+        name: 待修复
+    transitions:
+      - from: pending
+        to: verifying
+        on: record-validation-attempt
+      - from: verifying
+        to: review
+        on: submit-se-review
+        guard: build 通过、scan 无 blocking、test 有记录
+      - from: verifying
+        to: changes-requested
+        on: validation-failed
+        guard: 任一 validation 失败
+      - from: changes-requested
+        to: verifying
+        on: record-validation-attempt
+      - from: review
+        to: merged
+        on: record-merge
+        guard: SE 评审 approved、Committer 合入 merged
+      - from: review
+        to: changes-requested
+        on: se-review-rejected
+    id: development-lifecycle
+commands:
+  - name: CreateDevelopmentPackage
+    description: 创建一次开发验证的产物包。
+    id: create-development-package
+  - name: RecordValidationAttempt
+    description: 记录 build / scan / deploy / test 的一次 attempt。
+    id: record-validation-attempt
+  - name: SubmitSeReview
+    description: 提交 SE 评审。
+    id: submit-se-review
+  - name: RecordMerge
+    description: 记录 Committer 的合入与 commit。
+    id: record-merge
+domainEvents:
+  - name: DevelopmentPackageCreated
+    id: development-package-created
+  - name: ValidationAttemptRecorded
+    id: validation-attempt-recorded
+  - name: SeReviewApproved
+    id: se-review-approved
+  - name: SeReviewRejected
+    id: se-review-rejected
+  - name: CommitterMergeRecorded
+    id: committer-merge-recorded
+services:
+  - name: 开发产物检查器
+    description: 检查多产物清单、mustNotChange 与 validation attempt。
+    operations:
+      - checkArtifacts
+    id: development-artifact-checker
+repositories:
+  - name: DevelopmentPackageRepository
+    aggregate: development-package
+    methods:
+      - findByWorkitem
+      - save
+    id: development-package-repository
+policies:
+  - name: 验证通过后发起评审
+    when: validation-attempt-recorded
+    then: submit-se-review
+    condition: build 通过、scan 无 blocking、test 有记录
+    description: 满足这些条件才可进入 SE 评审。
+    id: validation-to-review
+useCases:
+  - name: 开发并验证数据交付物
+    actor: 数据开发工程师
+    description: 生成多产物并完成 Stage 4 的验证与合入。
+    steps:
+      - 读 design / tech-plan
+      - 生成 sql / etl / schedule / api / ops / tests
+      - 记录 build / scan / deploy / test attempts
+      - SE 评审 → Committer 合入
+    involves:
+      - development-package
+      - validation-attempt-entity
+    id: develop-and-verify
+  - name: 修复 scan blocking
+    actor: 数据开发工程师
+    description: scan 有 blocking 时回流修复。
+    steps:
+      - 读取 scan 报告
+      - 修 SQL / ETL
+      - 重跑 build 与 scan
+    involves:
+      - development-package
+      - dev-scan-no-blocking
+    id: fix-scan-blocking
+

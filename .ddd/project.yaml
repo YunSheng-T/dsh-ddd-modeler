@@ -1,0 +1,9 @@
+version: 1
+name: DataOps 数据研发平台
+description: DataOps 从数据需求到数据 CI/CD 的领域模型示例：交付流程、数据建模、开发验证、数据 CI/CD 与运行质量。
+language: zh-CN
+sourceRoots:
+  - dsh-ddd-modeler
+createdAt: 2026-12-19T13:02:04.296Z
+updatedAt: 2026-12-20T01:32:44.821Z
+
