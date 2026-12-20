@@ -97,6 +97,8 @@ YAML 是唯一事实来源。模型管理不再生成 Markdown 视图文件。
 
 **领域模型** 主面板是只读视图：工作区选择、模型统计、校验问题、上下文卡片、上下文关系、上下文内的术语 / 聚合 / 不变量 / 状态机 / 事件命令 / 其它模型 / 决策。面板数据来自 Host 的只读 API `/ddd-modeler/api`，不会修改 YAML。
 
+工作区下拉还会列出每个已注册 workspace 的 linked Git worktree（标题带 `(worktree)`）。模型放在 `enter_worktree` 的 worktree 中时，选对应条目即可查看和比较版本；`ddd_*` 工具用的是当前会话的 workingDirectory。
+
 ## 配置
 
 在 `cordis.patch.yml` 的 `ddd-modeler` row 配置：

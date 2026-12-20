@@ -4,7 +4,7 @@
  * Registers ddd_* tools, a small prompt section, and the read-only HTTP API
  * consumed by client.js' "DDD 建模台" main panel.
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +12,7 @@ import {
   ALL_KINDS, MODEL_VERSION, ModelError, contextSummaries, deleteEntry, docItemList, initModel, loadModel,
   modelCounts, queryModel, snapshotOf, upsertEntries, validateModel, validationSummary,
 } from './lib/model.js'
-import { gitOverview, gitModelDiff } from './lib/gitdiff.js'
+import { gitOverview, gitModelDiff, gitWorktrees } from './lib/gitdiff.js'
 import { scanSource, gapsFromModel } from './lib/scan.js'
 
 export const name = 'ddd-modeler'
@@ -350,14 +350,43 @@ export function apply(ctx, config = {}) {
           const rel = url.pathname.slice(API_PREFIX.length).replace(/^\/+/, '')
 
           const listWorkspaces = () => {
+            let base = []
             try {
               const registry = ctx.get('workspaceRegistry')
               if (registry && typeof registry.list === 'function') {
-                return registry.list().map((w) => ({ id: String(w.id), title: w.title, path: w.path }))
+                base = registry.list().map((w) => ({ id: String(w.id), title: w.title, path: w.path }))
               }
             } catch { /* fall through */ }
-            const cwd = process.cwd()
-            return [{ id: '__cwd__', title: path.basename(cwd) || 'cwd', path: cwd }]
+            if (!base.length) {
+              const cwd = process.cwd()
+              base = [{ id: '__cwd__', title: path.basename(cwd) || 'cwd', path: cwd }]
+            }
+            const out = base.slice()
+            const seen = new Set()
+            for (const w of base) {
+              let key = w.path
+              try { key = realpathSync(w.path) } catch {}
+              seen.add(key)
+            }
+            for (const w of base) {
+              let wts = []
+              try { wts = gitWorktrees(w.path) } catch {}
+              for (const wt of wts) {
+                if (!wt.path || wt.bare) continue
+                let key = wt.path
+                try { key = realpathSync(wt.path) } catch {}
+                if (seen.has(key)) continue
+                seen.add(key)
+                out.push({
+                  id: 'worktree:' + key,
+                  title: (w.title || path.basename(w.path)) + ' · ' + (wt.branch || path.basename(wt.path)) + ' (worktree)',
+                  path: wt.path,
+                  worktree: true,
+                  parentId: w.id,
+                })
+              }
+            }
+            return out
           }
 
           if (rel === 'health') return send(200, { ok: true })
