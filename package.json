@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-ddd-modeler",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "DDD 领域建模台：仓库内 YAML 模型 + 代码证据 + 可视化。",
