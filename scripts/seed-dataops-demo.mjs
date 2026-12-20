@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { initModel, upsertEntries, loadModel, validateModel } from '../lib/model.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const root = path.resolve(process.argv[2] || path.join(here, '..', '..'))
+const root = path.resolve(process.argv[2] || path.join(here, '..'))
 const g = (id, term, definition, extra = {}) => ({ id, term, definition, status: 'accepted', ...extra })
 const i = (id, statement, scope, extra = {}) => ({ id, statement, scope, severity: 'must', status: 'accepted', ...extra })
 const c = (id, context, name, extra = {}) => ({ kind: 'command', context, id, data: { name, ...extra } })
@@ -16,7 +16,7 @@ await rm(path.join(root, '.ddd'), { recursive: true, force: true })
 await initModel(root, {
   name: 'DataOps 数据研发平台',
   description: 'DataOps 从数据需求到数据 CI/CD 的领域模型示例：交付流程、数据建模、开发验证、数据 CI/CD 与运行质量。',
-  sourceRoots: ['dsh-ddd-modeler'],
+  sourceRoots: ['.'],
 })
 
 const items = [
