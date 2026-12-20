@@ -56,10 +56,10 @@ Stage 5：对已合入的 Stage 4 交付物执行一次 build / scan / test / pa
 
 ### 制品包 · `artifact-bundle`
 
-数据 CICD 的官方交付对象：tar.gz + manifest.json + checksums.txt。
+数据 CICD 的官方交付对象：tar.gz + manifest.json + checksums.txt v2.4 增加 digest 复核规则。
 
 - **聚合根**：`artifact-bundle-entity` · ArtifactBundle
-- **不变量**：`cicd-artifact-complete` · 制品包必须同时包含 manifest.json 与 checksums.txt，manifest 与 checksum 完整。<br>`cicd-no-dev-artifact` · 不得把 Stage 4 开发产物冒充 Stage 5 官方制品；官方制品只能由数据 CICD 生成。
+- **不变量**：`cicd-artifact-complete` · 制品包必须同时包含 manifest.json 与 checksums.txt，manifest 与 checksum 完整。<br>`cicd-no-dev-artifact` · 不得把 Stage 4 开发产物冒充 Stage 5 官方制品；官方制品只能由数据 CICD 生成。<br>`cicd-digest-recheck` · manifest 中的 digest 必须与制品包实际计算值一致。
 - **命令**：`package-artifact` · PackageArtifact
 - **领域事件**：`artifact-packaged` · ArtifactPackaged
 - **领域服务**：`artifact-packager` · 制品打包器<br>`checksum-service` · 校验和服务
@@ -91,6 +91,7 @@ Stage 5：对已合入的 Stage 4 交付物执行一次 build / scan / test / pa
 | cicd-pipeline-four-steps | 一次成功的 PipelineRun 必须完成 build、scan、test、package 四个 step；任一步失败则整个 run 失败。 | pipeline-run | invariant | must | accepted |
 | cicd-artifact-complete | 制品包必须同时包含 manifest.json 与 checksums.txt，manifest 与 checksum 完整。 | artifact-bundle | invariant | must | accepted |
 | cicd-no-dev-artifact | 不得把 Stage 4 开发产物冒充 Stage 5 官方制品；官方制品只能由数据 CICD 生成。 | artifact-bundle | invariant | must | accepted |
+| cicd-digest-recheck | manifest 中的 digest 必须与制品包实际计算值一致。 | artifact-bundle | invariant | must | proposed |
 
 ## 状态机（State Machine）
 

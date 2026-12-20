@@ -117,11 +117,12 @@ aggregates:
     repository: pipeline-run-repository
     id: pipeline-run
   - name: 制品包
-    description: 数据 CICD 的官方交付对象：tar.gz + manifest.json + checksums.txt。
+    description: 数据 CICD 的官方交付对象：tar.gz + manifest.json + checksums.txt v2.4 增加 digest 复核规则。
     root: artifact-bundle-entity
     invariants:
       - cicd-artifact-complete
       - cicd-no-dev-artifact
+      - cicd-digest-recheck
     commands:
       - package-artifact
     events:
@@ -344,6 +345,15 @@ invariants:
       - path: .ddd/references/dataops-workflow.md
         note: DataOps CICD 门禁摘录
         line: 15
+  - statement: manifest 中的 digest 必须与制品包实际计算值一致。
+    scope: artifact-bundle
+    severity: must
+    status: proposed
+    evidence:
+      - path: .ddd/references/dataops-workflow.md
+        note: DataOps CICD 门禁摘录
+        line: 15
+    id: cicd-digest-recheck
 stateMachines:
   - name: 数据 CICD 流水线生命周期
     aggregate: pipeline-run
