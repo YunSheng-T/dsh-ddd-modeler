@@ -1,0 +1,9 @@
+version: 1
+name: 订单示例
+description: 一个用于演示 DDD 建模台的小例子：下单、支付与取消。
+language: zh-CN
+sourceRoots:
+  - src
+createdAt: 2026-12-19T12:26:59.792Z
+updatedAt: 2026-12-19T12:26:59.805Z
+

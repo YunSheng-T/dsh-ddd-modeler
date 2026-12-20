@@ -1,0 +1,24 @@
+version: 1
+contexts:
+  - name: 订单
+    subdomain: core
+    description: 接收订单、计算金额、管理订单生命周期。
+    owner: domain-team
+    status: active
+    codeRoots:
+      - src
+    evidence:
+      - path: src/order.ts
+    id: ordering
+  - name: 库存
+    subdomain: supporting
+    description: 处理可售库存与预占。
+    status: draft
+    id: inventory
+relationships:
+  - from: ordering
+    to: inventory
+    pattern: customer-supplier
+    description: 下单前向库存预占；库存是上游。
+    id: ordering-inventory
+

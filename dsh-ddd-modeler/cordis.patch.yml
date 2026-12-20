@@ -1,0 +1,7 @@
+# DSH DDD modeler bundle patch
+- insert:
+    - id: ddd-modeler
+      name: '@local/dsh-ddd-modeler'
+      config:
+        modelDir: .ddd
+        enablePrompt: true

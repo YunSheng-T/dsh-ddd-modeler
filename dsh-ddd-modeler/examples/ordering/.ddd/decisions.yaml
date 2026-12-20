@@ -1,0 +1,9 @@
+version: 1
+decisions:
+  - title: 金额使用最小货币单位整数
+    context: ordering
+    decision: 金额统一用整数分为单位，不用浮点数。
+    status: accepted
+    date: 2026-12-19
+    id: d-001
+

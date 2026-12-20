@@ -1,0 +1,43 @@
+{
+  "name": "@local/dsh-ddd-modeler",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DDD 领域建模台：仓库内 YAML 模型 + 代码证据 + 可视化。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "skills",
+    "icon.svg",
+    "README.md",
+    "examples"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
+  "dependencies": {
+    "yaml": "^2.9.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

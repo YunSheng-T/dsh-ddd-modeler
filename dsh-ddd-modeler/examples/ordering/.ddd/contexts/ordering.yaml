@@ -1,0 +1,190 @@
+version: 1
+context: ordering
+glossary:
+  - term: 订单
+    definition: 客户确认购买后形成的交易承诺，包含至少一个订单行。
+    aliases:
+      - Order
+    antiExamples:
+      - 购物车
+    status: accepted
+    evidence:
+      - path: src/order.ts
+        symbol: Order
+        line: 1
+    id: order
+  - term: 订单行
+    definition: 订单中的一个商品规格及其数量、价格。
+    aliases:
+      - OrderLine
+    status: accepted
+    id: order-item
+  - term: 金额
+    definition: 以最小货币单位表示的非负整数金额。
+    status: accepted
+    id: money
+aggregates:
+  - name: 订单
+    description: 订单聚合，一致性边界。
+    root: order-entity
+    invariants:
+      - order-total
+      - order-non-empty
+    stateMachine: order-lifecycle
+    commands:
+      - place-order
+      - cancel-order
+    events:
+      - order-placed
+      - order-cancelled
+    services:
+      - inventory-reservation
+    repository: order-repository
+    id: order
+entities:
+  - name: Order
+    aggregate: order
+    isRoot: true
+    identity:
+      - orderNo
+    attributes:
+      - name: orderNo
+        type: string
+        required: true
+        description: 订单号
+      - name: status
+        type: OrderStatus
+        required: true
+    id: order-entity
+  - name: OrderItem
+    aggregate: order
+    identity:
+      - lineNo
+    attributes:
+      - name: skuId
+        type: string
+        required: true
+      - name: quantity
+        type: integer
+        required: true
+    id: order-item-entity
+valueObjects:
+  - name: Money
+    aggregate: order
+    attributes:
+      - name: amount
+        type: integer
+        required: true
+      - name: currency
+        type: string
+        required: true
+    id: money
+  - name: ShippingAddress
+    aggregate: order
+    attributes:
+      - name: recipient
+        type: string
+        required: true
+      - name: phone
+        type: string
+        required: true
+      - name: detail
+        type: string
+        required: true
+    id: shipping-address
+invariants:
+  - statement: 订单总额必须等于所有订单行金额之和。
+    scope: order
+    severity: must
+    status: accepted
+    id: order-total
+  - statement: 订单必须包含至少一个订单行。
+    scope: order
+    severity: must
+    status: accepted
+    id: order-non-empty
+stateMachines:
+  - name: 订单生命周期
+    aggregate: order
+    initialState: pending
+    terminalStates:
+      - cancelled
+      - paid
+    states:
+      - id: pending
+        name: 待支付
+      - id: paid
+        name: 已支付
+      - id: cancelled
+        name: 已取消
+    transitions:
+      - from: pending
+        to: paid
+        on: pay
+      - from: pending
+        to: cancelled
+        on: cancel-order
+        guard: 尚未支付
+    id: order-lifecycle
+domainEvents:
+  - name: OrderPlaced
+    aggregate: order
+    description: 订单已创建。
+    payload:
+      - name: orderId
+        type: string
+    id: order-placed
+  - name: OrderCancelled
+    aggregate: order
+    description: 订单已取消。
+    id: order-cancelled
+commands:
+  - name: PlaceOrder
+    aggregate: order
+    actor: 客户
+    description: 创建订单。
+    id: place-order
+  - name: CancelOrder
+    aggregate: order
+    actor: 客户
+    description: 取消未支付订单。
+    id: cancel-order
+services:
+  - name: 库存预占
+    description: 在下单时跨上下文调用库存预占。
+    operations:
+      - reserve
+    id: inventory-reservation
+policies:
+  - name: 下单后预占库存
+    when: order-placed
+    then: place-order
+    condition: 库存充足
+    description: 领域事件触发后续命令。
+    id: reserve-on-placed
+repositories:
+  - name: OrderRepository
+    aggregate: order
+    methods:
+      - findById
+      - save
+    id: order-repository
+factories:
+  - name: OrderFactory
+    creates: order
+    description: 从 PlaceOrder 命令创建订单聚合。
+    id: order-factory
+useCases:
+  - name: 下单
+    actor: 客户
+    description: 选择商品并提交订单。
+    steps:
+      - 校验商品
+      - 计算金额
+      - 创建订单
+      - 预占库存
+    involves:
+      - order
+      - money
+    id: place-order-uc
+

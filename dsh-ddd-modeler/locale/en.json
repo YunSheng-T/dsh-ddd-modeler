@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DDD modeler",
+    "description": "Maintain a DDD domain model inside the repository as YAML: bounded contexts, ubiquitous language, aggregates, invariants, state machines, and domain events. Reads code for evidence and adds a DDD modeler panel to the sidebar. Use the ddd_* tools."
+  }
+}
